@@ -39,7 +39,8 @@ D = Decimal
 
 def params(**overrides: object) -> MaCrossoverSettings:
     values: dict[str, object] = {"symbols": ("AAA",), "fast_period": 2, "slow_period": 3,
-                                 "average": "sma", "position_notional": D("1000")}
+                                 "average": "sma", "position_notional": D("1000"),
+                                 "stop_loss_pct": D("8")}
     values.update(overrides)
     return MaCrossoverSettings(**values)  # type: ignore[arg-type]
 
@@ -50,8 +51,9 @@ def daily(symbol: str, closes: list[str], last_day: date = date(2026, 12, 18)) -
             for d, c in zip(days, closes, strict=True)]
 
 
-def holding(symbol: str, qty: str) -> PortfolioSnapshot:
-    return PortfolioSnapshot(positions={symbol: Position(symbol, D(qty), D("10"))})
+def holding(symbol: str, qty: str, avg_cost: str | None = None) -> PortfolioSnapshot:
+    cost = D(avg_cost) if avg_cost is not None else None
+    return PortfolioSnapshot(positions={symbol: Position(symbol, D(qty), D("10"), cost)})
 
 
 # Closes chosen so that SMA(2) crosses SMA(3) on the last bar.
@@ -131,6 +133,59 @@ def test_unconfigured_symbols_and_missing_data_are_ignored() -> None:
     assert strategy.propose(holding("ZZZ", "1"), bars) == []
 
 
+# --- stop-loss -------------------------------------------------------------------
+# Trend stays up (no trend exit), so only the stop can sell. Cost 100, stop 8 % -> 92.
+RISING_TO = ["80", "85", "90"]
+
+
+def _rising(last: str) -> dict[str, list[Bar]]:
+    return {"AAA": daily("AAA", [*RISING_TO, last])}
+
+
+@pytest.mark.parametrize(("last", "sells"), [("92", True), ("91", True), ("92.01", False)])
+def test_stop_loss_at_eight_percent_below_cost(last: str, sells: bool) -> None:
+    strategy = MaCrossoverStrategy(params())
+    assert evaluate_closes("AAA", [D(c) for c in [*RISING_TO, last]], 2, 3,
+                           "sma").signal in (Signal.ABOVE, Signal.CROSS_UP)
+    intents = strategy.propose(holding("AAA", "7", avg_cost="100"), _rising(last))
+    assert [(i.side, i.quantity) for i in intents] == ([(Side.SELL, D(7))] if sells else [])
+
+
+def test_stop_price() -> None:
+    strategy = MaCrossoverStrategy(params())
+    assert strategy.stop_price(Position("AAA", D(1), D(1), D("100"))) == D("92")
+    assert strategy.stop_price(Position("AAA", D(1), D(1), None)) is None
+    assert strategy.stop_price(Position("AAA", D(-1), D(1), D("100"))) is None
+    assert strategy.stop_price(None) is None
+
+
+def test_stop_fires_even_without_enough_history_for_averages() -> None:
+    intents = MaCrossoverStrategy(params()).propose(
+        holding("AAA", "3", avg_cost="100"), {"AAA": daily("AAA", ["90"])})
+    assert [(i.side, i.quantity) for i in intents] == [(Side.SELL, D(3))]
+
+
+def test_unknown_cost_disables_stop_but_not_trend_exit() -> None:
+    strategy = MaCrossoverStrategy(params())
+    assert strategy.propose(holding("AAA", "3"), _rising("88")) == []  # far below any cost
+    assert len(strategy.propose(holding("AAA", "3"), {"AAA": daily("AAA", CROSS_DOWN)})) == 1
+
+
+def test_stop_never_touches_shorts() -> None:
+    strategy = MaCrossoverStrategy(params())
+    assert strategy.propose(holding("AAA", "-3", avg_cost="100"), _rising("88")) == []
+
+
+def test_broker_avg_cost_reaches_portfolio(tmp_path: Path,
+                                           capsys: pytest.CaptureFixture[str]) -> None:
+    script = Script(positions=[("AAA", D(5), 100.0)],
+                    daily_closes={"AAA": _closes([*RISING_TO, "91"])})
+    run_strategy_signals(_signals_settings(tmp_path), 2, lambda s: make_client(script, s),
+                         now=lambda: NOW)
+    out = capsys.readouterr().out
+    assert "stop 92.0000" in out and "SELL 5 AAA" in out
+
+
 # --- completed bars ------------------------------------------------------------
 def test_todays_bar_is_dropped_before_the_close() -> None:
     bars = daily("AAA", ["1", "2", "3"], last_day=date(2026, 12, 18))
@@ -168,7 +223,8 @@ def test_strategy_from_env_file(tmp_path: Path) -> None:
     env.write_text('IBKR_TRADER_STRATEGY__SYMBOLS=["aaa","BBB"]\n'
                    "IBKR_TRADER_STRATEGY__FAST_PERIOD=2\nIBKR_TRADER_STRATEGY__SLOW_PERIOD=3\n"
                    "IBKR_TRADER_STRATEGY__AVERAGE=ema\n"
-                   "IBKR_TRADER_STRATEGY__POSITION_NOTIONAL=100\n", encoding="utf-8")
+                   "IBKR_TRADER_STRATEGY__POSITION_NOTIONAL=100\n"
+                   "IBKR_TRADER_STRATEGY__STOP_LOSS_PCT=8\n", encoding="utf-8")
     settings = AppSettings(_env_file=env)  # type: ignore[call-arg]
     assert settings.strategy is not None
     assert settings.strategy.symbols == ("AAA", "BBB")
@@ -179,6 +235,7 @@ def test_strategy_from_env_file(tmp_path: Path) -> None:
     {"fast_period": 3, "slow_period": 3}, {"fast_period": 5, "slow_period": 3},
     {"symbols": ()}, {"symbols": ("AAA", "aaa")}, {"symbols": ("A A",)},
     {"average": "wma"}, {"position_notional": D(0)}, {"fast_period": 1},
+    {"stop_loss_pct": D(0)}, {"stop_loss_pct": D(100)}, {"stop_loss_pct": D(-8)},
 ])
 def test_invalid_strategy_settings(overrides: dict[str, object]) -> None:
     with pytest.raises(ValidationError):

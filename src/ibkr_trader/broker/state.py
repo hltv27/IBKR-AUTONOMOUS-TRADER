@@ -92,7 +92,8 @@ class BrokerState:
             if price is None:
                 price = update.avg_cost
                 at_cost.append(symbol)
-            positions[symbol] = Position(symbol, update.quantity, price)
+            cost = update.avg_cost if update.avg_cost > 0 else None
+            positions[symbol] = Position(symbol, update.quantity, price, avg_cost=cost)
         return PortfolioSnapshot(positions=positions), tuple(sorted(at_cost))
 
 

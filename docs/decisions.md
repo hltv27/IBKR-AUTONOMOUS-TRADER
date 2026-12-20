@@ -133,3 +133,21 @@ Format: context, options considered, decision, consequences. Status: Accepted or
   treated as the strategy's own.
 * **Rejected alternatives:** state-based entry (buys mid-trend on every restart); shorting
   on downward crosses (not requested; ETFs swing long-only).
+
+## ADR-012 Strategy stop-loss below average cost — Accepted (owner request, 2026-12-20)
+
+* **Context:** the owner asked for a stop-loss 8 % below the purchase price.
+* **Decision:** `stop_loss_pct` is a required strategy setting (the owner's value lives in
+  `.env`, not in this public repository). While long, the strategy proposes selling the
+  whole position when the latest completed daily close is at or below
+  `avg_cost * (1 - stop_loss_pct / 100)`, where `avg_cost` is the broker's reported average
+  cost per share. The stop works even when there is too little history for the averages.
+  With no average cost from the broker the stop is reported as unknown, never guessed;
+  the trend exit still applies. Re-entry after a stop needs a new upward cross.
+* **Limitation (accepted for now, blocking for LIVE):** a close-based check reacts once a
+  day. An intraday fall or an opening gap can exit well below the stop level, and nothing
+  protects the position while the system is down. Phase 3 must place a resting
+  broker-side stop (STP) order with every entry; this strategy rule then remains the
+  backstop.
+* **Rejected alternative:** stop on live quotes polled by the system: still fails while
+  the system or connection is down, which a broker-held order does not.

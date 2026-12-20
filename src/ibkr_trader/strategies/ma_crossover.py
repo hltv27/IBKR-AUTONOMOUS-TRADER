@@ -8,6 +8,13 @@ configuration, none is built in):
   holds no position in the symbol -> BUY ``floor(position_notional / close)``.
 * Exit: the fast average is BELOW the slow one (a fresh cross or an exit missed
   while the system was off) and the account is long -> SELL the whole position.
+* Stop-loss: the latest completed close is at or below the broker's average cost
+  minus ``stop_loss_pct`` and the account is long -> SELL the whole position.
+  Evaluated on daily closes only: an intraday drop or an opening gap can exit
+  well below the stop level. A resting broker-side stop order is required before
+  LIVE (Phase 3); this rule is the strategy-side backstop. Without a known
+  average cost the stop cannot be evaluated (reported, not guessed).
+* After any exit, re-entry needs a new upward cross.
 * Entries need a fresh cross: a system started mid-trend does not chase it.
 * Short positions are never opened and never touched by this strategy.
 
@@ -36,6 +43,7 @@ from ibkr_trader.core.models import (
     OrderIntent,
     OrderType,
     PortfolioSnapshot,
+    Position,
     Side,
 )
 
@@ -172,22 +180,32 @@ class MaCrossoverStrategy:
             for s in p.symbols
         ]
 
+    def stop_price(self, position: Position | None) -> Decimal | None:
+        """Stop level for a long position, or None (flat, short or cost unknown)."""
+        if position is None or position.quantity <= 0 or position.avg_cost is None:
+            return None
+        return position.avg_cost * (1 - self.params.stop_loss_pct / 100)
+
     def propose(
         self, portfolio: PortfolioSnapshot, bars: Mapping[str, Sequence[Bar]]
     ) -> list[OrderIntent]:
         intents: list[OrderIntent] = []
         for ev in self.evaluate(bars):
-            if ev.last_close is None or ev.signal is Signal.INSUFFICIENT_DATA:
+            if ev.last_close is None:
                 continue
             position = portfolio.position(ev.symbol)
             held = position.quantity if position is not None else Decimal(0)
-            if ev.signal is Signal.CROSS_UP and held == 0:
+            if held > 0:
+                stop = self.stop_price(position)
+                stop_hit = stop is not None and ev.last_close <= stop
+                trend_exit = ev.signal in (Signal.CROSS_DOWN, Signal.BELOW)
+                if stop_hit or trend_exit:
+                    intents.append(self._intent(ev, Side.SELL, held))
+            elif held == 0 and ev.signal is Signal.CROSS_UP:
                 quantity = (self.params.position_notional / ev.last_close).to_integral_value(
                     rounding=ROUND_FLOOR)
                 if quantity >= 1:
                     intents.append(self._intent(ev, Side.BUY, quantity))
-            elif ev.signal in (Signal.CROSS_DOWN, Signal.BELOW) and held > 0:
-                intents.append(self._intent(ev, Side.SELL, held))
         return intents
 
     def _intent(self, ev: SymbolEvaluation, side: Side, quantity: Decimal) -> OrderIntent:

@@ -101,13 +101,17 @@ def run_strategy_signals(
 
         p = settings.strategy
         print(f"Strategy {strategy.strategy_id}: {p.average.upper()} {p.fast_period}/"
-              f"{p.slow_period} on completed daily bars (history requested: {duration})")
+              f"{p.slow_period}, stop-loss {p.stop_loss_pct}% below average cost, on completed "
+              f"daily bars (history requested: {duration})")
         for ev in evaluations:
             held = portfolio.position(ev.symbol)
             qty = held.quantity if held is not None else Decimal(0)
+            stop = strategy.stop_price(held)
+            stop_text = "-" if qty <= 0 else (
+                "UNKNOWN (no average cost from broker)" if stop is None else _fmt(stop))
             print(f"  {ev.symbol:<8} {ev.signal.value:<17} bars {ev.bars_used:>4}  "
                   f"close {ev.last_close}  fast {_fmt(ev.fast)}  slow {_fmt(ev.slow)}  "
-                  f"held {qty}")
+                  f"held {qty}  stop {stop_text}")
             for err in state.errors_for(requests[ev.symbol]):
                 print(f"           broker message {err.code}: {err.message}")
 

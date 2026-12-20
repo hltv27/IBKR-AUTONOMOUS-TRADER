@@ -81,7 +81,7 @@ class RiskLimitsSettings(BaseModel):
 
 class MaCrossoverSettings(BaseModel):
     """Moving-average crossover parameters. Every field is required: there are
-    no built-in periods, symbols or sizes. If this group is absent, no strategy runs."""
+    no built-in periods, symbols, sizes or stops. If this group is absent, no strategy runs."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -93,6 +93,9 @@ class MaCrossoverSettings(BaseModel):
     average: Literal["sma", "ema"]
     position_notional: Decimal = Field(gt=0)
     """USD to allocate per entry; quantity = floor(position_notional / last close)."""
+    stop_loss_pct: Decimal = Field(gt=0, lt=100)
+    """Sell the whole long position when a completed daily close is at or below
+    the broker's average cost minus this percentage (e.g. 8 = 8 %)."""
 
     @field_validator("symbols", mode="before")
     @classmethod

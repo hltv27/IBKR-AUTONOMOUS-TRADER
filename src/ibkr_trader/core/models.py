@@ -139,6 +139,8 @@ class Position:
     quantity: Decimal
     """Signed: positive is long, negative is short."""
     market_price: Decimal
+    avg_cost: Decimal | None = None
+    """Average cost per share as reported by the broker; None when unknown."""
 
     @property
     def notional(self) -> Decimal:

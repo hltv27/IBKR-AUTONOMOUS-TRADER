@@ -125,7 +125,7 @@ from a local `.env` file. Nested groups use `__`. See [`.env.example`](.env.exam
 | `IBKR_TRADER_BROKER__CONNECT_TIMEOUT_SECONDS` | `10` | API handshake timeout |
 | `IBKR_TRADER_BROKER__MARKET_DATA_TYPE` | none | Optional: 1 live, 2 frozen, 3 delayed, 4 delayed-frozen (IBKR docs) |
 | `IBKR_TRADER_RISK__*` | none | All six limits or none; see [`docs/security.md`](docs/security.md#6-risk-limits-structure-only) |
-| `IBKR_TRADER_STRATEGY__*` | none | Moving-average crossover: all five values or none (ADR-011); `SYMBOLS` is a JSON list |
+| `IBKR_TRADER_STRATEGY__*` | none | Moving-average crossover: all six values or none (ADR-011, ADR-012); `SYMBOLS` is a JSON list |
 
 IBKR's default API ports are TWS 7497 (paper) / 7496 (live) and IB Gateway 4002 (paper) /
 4001 (live). They are configurable in TWS/Gateway, so the project assumes none. Paper mode
@@ -150,8 +150,9 @@ ibkr-trader live-readiness                  # preconditions for LIVE; changes no
 
 Swing, long-only, on completed daily bars. Buys `floor(POSITION_NOTIONAL / close)` shares
 when the fast average crosses above the slow one and the account is flat in the symbol;
-sells the whole long position while the fast average is below the slow one. Never opens
-or touches shorts. Every parameter comes from `.env`; the repository holds none.
+sells the whole long position while the fast average is below the slow one, or when a
+daily close is at or below the average cost minus `STOP_LOSS_PCT` (ADR-012; daily closes
+only, so gaps and intraday drops can exit lower). Never opens or touches shorts. Every parameter comes from `.env`; the repository holds none.
 `strategy-signals` shows the signals, the proposals and the Risk Engine's verdict, and
 submits nothing. Run it after the US close (16:15 New York) to use that day's bar.
 
