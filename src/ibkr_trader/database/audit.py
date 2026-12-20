@@ -29,6 +29,13 @@ BEFORE DELETE ON audit_events BEGIN SELECT RAISE(ABORT, 'audit log is append-onl
 """
 
 
+AUDIT_DB_FILENAME = "trader.sqlite3"
+
+
+def audit_path(data_dir: Path) -> Path:
+    return data_dir / AUDIT_DB_FILENAME
+
+
 class AuditStore:
     def __init__(self, db_path: Path) -> None:
         self._path = db_path
@@ -49,6 +56,19 @@ class AuditStore:
                 (utc_now().isoformat(), category, message,
                  json.dumps(payload or {}, default=str)),
             )
+
+    def count(self, category: str, message: str | None = None) -> int:
+        """Number of events in `category` (and with `message`, if given). 0 if no DB."""
+        if not self._path.exists():
+            return 0
+        query = "SELECT COUNT(*) FROM audit_events WHERE category = ?"
+        params: tuple[str, ...] = (category,)
+        if message is not None:
+            query += " AND message = ?"
+            params = (category, message)
+        with closing(self._connect()) as conn:
+            row = conn.execute(query, params).fetchone()
+        return int(row[0])
 
     def recent(self, limit: int = 50) -> list[tuple[str, str, str]]:
         with closing(self._connect()) as conn:

@@ -10,12 +10,13 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Sequence
 
+from ibkr_trader.app.evidence import EVIDENCE_CATEGORY, PAPER_CONNECTION_OK
 from ibkr_trader.broker.ibkr.client import IbkrPaperClient
 from ibkr_trader.core.config import AppSettings
 from ibkr_trader.core.errors import BrokerConnectionError, SafetyViolationError
 from ibkr_trader.core.models import Instrument
 from ibkr_trader.core.modes import TradingMode
-from ibkr_trader.database.audit import AuditStore
+from ibkr_trader.database.audit import AuditStore, audit_path
 from ibkr_trader.risk.kill_switch import KillSwitch
 
 logger = logging.getLogger(__name__)
@@ -47,7 +48,7 @@ def run_paper_snapshot(
         print(f"invalid symbol: {exc}")
         return EXIT_CONFIG_ERROR
 
-    audit = AuditStore(settings.data_dir / "trader.sqlite3")
+    audit = AuditStore(audit_path(settings.data_dir))
     audit.initialize()
     client = client_factory(settings)
     try:
@@ -75,6 +76,9 @@ def run_paper_snapshot(
         client.cancel_account_summary(summary_id)
         client.cancel_positions()
         _print_report(client, instruments)
+        if summary_id in client.state.finished_requests and client.state.positions_complete:
+            audit.record(EVIDENCE_CATEGORY, PAPER_CONNECTION_OK,
+                         {"quotes": sorted(client.state.quotes)})
     finally:
         client.disconnect()
         audit.record("broker", "paper session closed", {})

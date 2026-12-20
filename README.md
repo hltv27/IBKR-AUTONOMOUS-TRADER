@@ -141,10 +141,21 @@ ibkr-trader kill-switch status
 ibkr-trader kill-switch trip --reason "manual stop"
 ibkr-trader kill-switch reset               # asks for the phrase: RESET KILL SWITCH
 ibkr-trader paper-snapshot --symbols SPY QQQ  # read-only paper session (mode=paper)
+ibkr-trader live-readiness                  # preconditions for LIVE; changes nothing
 ```
 
 Exit codes: `0` healthy, `1` unhealthy / broker error, `2` configuration error,
 `3` safety stop (non-paper account detected; kill switch tripped).
+
+### Path to LIVE
+
+```bash
+ibkr-trader live-readiness   # lists what is still missing; changes nothing
+```
+
+LIVE stays locked until every item passes **and** the owner explicitly asks for the final
+switch (a reviewed code change). Items 5 and 7 are recorded automatically by
+`paper-snapshot` and by `kill-switch trip` + `kill-switch reset`. See ADR-010.
 
 ### First paper connection (manual validation of Phase 2)
 

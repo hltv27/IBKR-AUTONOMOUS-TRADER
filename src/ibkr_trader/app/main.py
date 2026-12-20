@@ -8,6 +8,7 @@ Phase 1 commands (none opens a broker connection or submits orders):
     ibkr-trader kill-switch reset          prompts for the reset phrase
     ibkr-trader paper-snapshot [--symbols SPY QQQ]
                                            read-only paper session: account, positions, quotes
+    ibkr-trader live-readiness             what is still missing before LIVE (changes nothing)
 """
 
 from __future__ import annotations
@@ -19,6 +20,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from ibkr_trader import __version__
+from ibkr_trader.app.evidence import (
+    KILL_SWITCH_CATEGORY,
+    KILL_SWITCH_RESET,
+    KILL_SWITCH_TRIPPED,
+)
+from ibkr_trader.app.live_readiness import run_live_readiness
 from ibkr_trader.app.paper_snapshot import run_paper_snapshot
 from ibkr_trader.broker.ibkr.client import MIN_IBAPI_VERSION, ibapi_version
 from ibkr_trader.core.config import AppSettings, load_settings
@@ -27,7 +34,7 @@ from ibkr_trader.core.safety import (
     LIVE_TRADING_AVAILABLE_IN_THIS_BUILD,
     ORDER_SUBMISSION_AVAILABLE_IN_THIS_BUILD,
 )
-from ibkr_trader.database.audit import AuditStore
+from ibkr_trader.database.audit import AuditStore, audit_path
 from ibkr_trader.execution.gateway import DisabledExecutionGateway
 from ibkr_trader.monitoring.health import HealthReport, Status
 from ibkr_trader.monitoring.logging_setup import RedactionFilter, configure_logging
@@ -59,6 +66,8 @@ def _build_parser() -> argparse.ArgumentParser:
     snap.add_argument("--symbols", nargs="*", default=[], help="US stock/ETF symbols to quote")
     snap.add_argument("--wait", type=float, default=10.0,
                       help="seconds to wait for each data request (default: 10)")
+    sub.add_parser("live-readiness",
+                   help="report every precondition for LIVE trading (changes nothing)")
     return parser
 
 
@@ -70,7 +79,7 @@ def _self_check(settings: AppSettings) -> HealthReport:
     data_dir = settings.data_dir
     try:
         data_dir.mkdir(parents=True, exist_ok=True)
-        audit = AuditStore(data_dir / "trader.sqlite3")
+        audit = AuditStore(audit_path(data_dir))
         audit.initialize()
         audit.record("startup", "self-check", {"version": __version__,
                                               "mode": settings.mode.value})
@@ -126,6 +135,7 @@ def _run_kill_switch(settings: AppSettings, args: argparse.Namespace) -> int:
         print("TRIPPED" if ks.is_tripped() else "armed (not tripped)")
     elif args.action == "trip":
         ks.trip(args.reason)
+        _audit(settings).record(KILL_SWITCH_CATEGORY, KILL_SWITCH_TRIPPED, {})
         print("kill switch TRIPPED")
     elif args.action == "reset":
         phrase = input("Type the reset phrase to confirm: ")
@@ -134,8 +144,15 @@ def _run_kill_switch(settings: AppSettings, args: argparse.Namespace) -> int:
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return EXIT_UNHEALTHY
+        _audit(settings).record(KILL_SWITCH_CATEGORY, KILL_SWITCH_RESET, {})
         print("kill switch reset")
     return EXIT_OK
+
+
+def _audit(settings: AppSettings) -> AuditStore:
+    store = AuditStore(audit_path(settings.data_dir))
+    store.initialize()
+    return store
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -152,6 +169,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "kill-switch":
         return _run_kill_switch(settings, args)
+    if args.command == "live-readiness":
+        return run_live_readiness(settings)
     if args.command == "paper-snapshot":
         return run_paper_snapshot(settings, args.symbols, args.wait)
     return _run_check(settings)

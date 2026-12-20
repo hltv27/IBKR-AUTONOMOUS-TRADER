@@ -94,3 +94,22 @@ Format: context, options considered, decision, consequences. Status: Accepted or
   AutoOpenOrders` (including protobuf variants) is replaced by one that raises. A contract
   test enumerates the real `EClient` and fails if a new order-like method appears that is
   neither blocked nor explicitly classified as read-only.
+
+## ADR-010 LIVE readiness gate — Accepted (owner request, 2026-12-20)
+
+* **Context:** the owner wants the system structured so that LIVE can be enabled "when I
+  say so". A conversational "go" is not a verifiable precondition.
+* **Decision:** `ibkr-trader live-readiness` evaluates seven preconditions from verifiable
+  sources (installed software, owner configuration, code capabilities and audit-log
+  evidence written only by the commands that performed the action):
+  1. official `ibapi` >= minimum; 2. all risk limits configured by the owner;
+  3. at least one registered strategy; 4. order execution implemented;
+  5. a successful `paper-snapshot` recorded; 6. a paper order round-trip recorded;
+  7. a kill-switch drill (trip + reset via CLI) recorded and the switch currently armed.
+* **The final switch stays separate:** passing the gate changes nothing. LIVE is enabled
+  only by changing `LIVE_TRADING_AVAILABLE_IN_THIS_BUILD`, on the owner's explicit
+  request, in a reviewed commit, after the gate passes. The LIVE startup path will re-run
+  the gate and refuse to start if any item fails (implemented together with that change).
+* **Rejected alternative:** skipping paper entirely (owner's initial preference). Item 6
+  verifies the order plumbing (quantities, acknowledgements, fills, cancels), not the
+  strategy, and can be satisfied in days. Bugs there cost money only in LIVE.
