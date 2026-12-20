@@ -40,7 +40,7 @@ Risk Engine**, and neither strategies nor intelligence can import execution or b
 |---|---|---|---|
 | `core` | Configuration and validation, build-level safety constants, shared domain models, event bus, status | `AppSettings`, `load_settings()`, `TradingMode`, `OrderIntent`, `Instrument`, `Position`, `PortfolioSnapshot`, `EventBus`, `SystemStatus`, error hierarchy | nothing in project |
 | `broker` | IB Gateway connectivity through the official TWS API; account, positions, market data | `BrokerClient` Protocol; `IbkrPaperClient` (connect/disconnect, `poll`, `wait_until`, account summary, positions, quotes, historical bars); `BrokerState`; broker events | `core`, `monitoring` |
-| `strategies` | Intraday, swing and long-term signal generation | `Strategy` Protocol: `propose(portfolio) -> Sequence[OrderIntent]` (*provisional*) | `core`, `intelligence`, `portfolio` |
+| `strategies` | Intraday, swing and long-term signal generation | `Strategy` Protocol: `propose(portfolio, bars_by_symbol) -> Sequence[OrderIntent]`; `ma_crossover` (ADR-011) | `core`, `intelligence`, `portfolio` |
 | `intelligence` | Market context, news, optional LLM; advisory only | `MarketContext`, `ContextProvider` Protocol | `core` |
 | `risk` | Independent risk engine, sizing and exposure limits, kill switch | `RiskEngine.evaluate(intent, RiskContext) -> RiskDecision`, `RiskEngine.issue(decision) -> ApprovedOrder`, `KillSwitch` | `core` |
 | `portfolio` | Positions, allocation per horizon, reconciliation | placeholder (needs owner decisions on capital allocation) | `core` |
@@ -90,7 +90,9 @@ var/                      git-ignored runtime directory (IBKR_TRADER_DATA_DIR)
 * Automatic reconnection (Phase 2 detects loss via code 1100 / `connectionClosed`;
   `is_connected()` turns false; recovery is manual).
 * Historical-data pacing control beyond "one request at a time by the caller".
-* Final `Strategy` input contract (will use `Quote` / `Bar` from `core.models`).
+* Backtesting of the configured strategy on historical data.
+* Strategy ownership of positions (today any long in a configured symbol counts as the
+  strategy's own).
 * Order lifecycle (states, partial fills, cancels, reconciliation).
 * Portfolio allocation across horizons (requires owner input).
 * Dashboard.

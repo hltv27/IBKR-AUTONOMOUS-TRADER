@@ -8,6 +8,7 @@ Phase 1 commands (none opens a broker connection or submits orders):
     ibkr-trader kill-switch reset          prompts for the reset phrase
     ibkr-trader paper-snapshot [--symbols SPY QQQ]
                                            read-only paper session: account, positions, quotes
+    ibkr-trader strategy-signals           dry run: configured strategy on paper data, no orders
     ibkr-trader live-readiness             what is still missing before LIVE (changes nothing)
 """
 
@@ -27,6 +28,7 @@ from ibkr_trader.app.evidence import (
 )
 from ibkr_trader.app.live_readiness import run_live_readiness
 from ibkr_trader.app.paper_snapshot import run_paper_snapshot
+from ibkr_trader.app.strategy_signals import run_strategy_signals
 from ibkr_trader.broker.ibkr.client import MIN_IBAPI_VERSION, ibapi_version
 from ibkr_trader.core.config import AppSettings, load_settings
 from ibkr_trader.core.errors import ConfigurationError
@@ -66,6 +68,10 @@ def _build_parser() -> argparse.ArgumentParser:
     snap.add_argument("--symbols", nargs="*", default=[], help="US stock/ETF symbols to quote")
     snap.add_argument("--wait", type=float, default=10.0,
                       help="seconds to wait for each data request (default: 10)")
+    sig = sub.add_parser("strategy-signals",
+                         help="dry run of the configured strategy on paper data (no orders)")
+    sig.add_argument("--wait", type=float, default=15.0,
+                     help="seconds to wait for each data request (default: 15)")
     sub.add_parser("live-readiness",
                    help="report every precondition for LIVE trading (changes nothing)")
     return parser
@@ -173,6 +179,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_live_readiness(settings)
     if args.command == "paper-snapshot":
         return run_paper_snapshot(settings, args.symbols, args.wait)
+    if args.command == "strategy-signals":
+        return run_strategy_signals(settings, args.wait)
     return _run_check(settings)
 
 

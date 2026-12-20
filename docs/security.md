@@ -100,3 +100,5 @@ still blocked by a tripped kill switch.
 * Reconciliation of internal state with broker positions after reconnects.
 * Alerting channel for kill-switch trips and disconnects.
 * Dependency pinning / lock file and vulnerability scanning in CI.
+* Strategy position ownership: `ma_crossover` treats any long position in a configured
+  symbol as its own and may propose selling it (ADR-011).

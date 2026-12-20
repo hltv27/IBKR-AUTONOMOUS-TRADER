@@ -15,10 +15,19 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 
 from ibkr_trader.core.errors import ConfigurationError
+from ibkr_trader.core.models import Instrument
 from ibkr_trader.core.modes import TradingMode
 from ibkr_trader.core.safety import LIVE_TRADING_AVAILABLE_IN_THIS_BUILD
 
@@ -70,6 +79,46 @@ class RiskLimitsSettings(BaseModel):
         return self
 
 
+class MaCrossoverSettings(BaseModel):
+    """Moving-average crossover parameters. Every field is required: there are
+    no built-in periods, symbols or sizes. If this group is absent, no strategy runs."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    symbols: tuple[str, ...] = Field(min_length=1, max_length=50)
+    """US-listed ETFs (or stocks) to trade. Env value is a JSON list, e.g. ``["AAA","BBB"]``."""
+    fast_period: int = Field(ge=2, le=500)
+    slow_period: int = Field(ge=3, le=500)
+    """Periods in completed daily bars."""
+    average: Literal["sma", "ema"]
+    position_notional: Decimal = Field(gt=0)
+    """USD to allocate per entry; quantity = floor(position_notional / last close)."""
+
+    @field_validator("symbols", mode="before")
+    @classmethod
+    def _split(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = value.split(",")
+        if isinstance(value, list | tuple):
+            return tuple(str(part).strip().upper() for part in value if str(part).strip())
+        return value
+
+    @field_validator("symbols")
+    @classmethod
+    def _valid_symbols(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        for symbol in value:
+            Instrument(symbol)  # raises ValueError on an invalid symbol
+        if len(set(value)) != len(value):
+            raise ValueError("symbols must not repeat")
+        return value
+
+    @model_validator(mode="after")
+    def _periods(self) -> Self:
+        if self.fast_period >= self.slow_period:
+            raise ValueError("fast_period must be smaller than slow_period")
+        return self
+
+
 class AppSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="IBKR_TRADER_",
@@ -87,6 +136,7 @@ class AppSettings(BaseSettings):
     data_dir: Path = Path("var")
     broker: BrokerSettings = BrokerSettings()
     risk: RiskLimitsSettings | None = None
+    strategy: MaCrossoverSettings | None = None
 
     @model_validator(mode="after")
     def _enforce_safety(self) -> Self:
@@ -94,6 +144,12 @@ class AppSettings(BaseSettings):
             raise ValueError(
                 "LIVE mode is disabled in this build. It cannot be enabled through "
                 "configuration; it requires a reviewed code change."
+            )
+        if (self.strategy is not None and self.risk is not None
+                and self.strategy.position_notional > self.risk.max_order_notional):
+            raise ValueError(
+                "strategy.position_notional exceeds risk.max_order_notional: "
+                "every entry would be rejected"
             )
         if not self.broker.read_only:
             raise ValueError("broker.read_only must be true in this build")
@@ -140,3 +196,7 @@ def load_settings(env_file: Path | None = Path(".env")) -> AppSettings:
         return AppSettings(_env_file=env_file)
     except ValidationError as exc:
         raise ConfigurationError("; ".join(describe_validation_error(exc))) from None
+    except SettingsError as exc:
+        # Raised before validation when a value cannot be decoded (e.g. a list
+        # variable that is not JSON). The message names the field, not the value.
+        raise ConfigurationError(str(exc)) from None

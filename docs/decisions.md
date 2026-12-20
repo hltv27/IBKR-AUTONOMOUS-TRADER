@@ -113,3 +113,23 @@ Format: context, options considered, decision, consequences. Status: Accepted or
 * **Rejected alternative:** skipping paper entirely (owner's initial preference). Item 6
   verifies the order plumbing (quantities, acknowledgements, fills, cancels), not the
   strategy, and can be satisfied in days. Bugs there cost money only in LIVE.
+
+## ADR-011 Moving-average crossover strategy — Accepted (owner request, 2026-12-20)
+
+* **Context:** the owner chose "swing trading in ETFs with moving-average crossover". The
+  repository is public; proprietary parameters must not be published.
+* **Decision:** a generic, long-only implementation in `strategies/ma_crossover.py`. All
+  parameters (symbols, fast/slow periods, SMA or EMA, USD per entry) are required owner
+  configuration (`IBKR_TRADER_STRATEGY__*`); without them no strategy exists and LIVE
+  readiness item 3 fails. Only completed daily bars are used (a bar dated today counts
+  after 16:15 New York). Entry needs a fresh upward cross while flat (no chasing a trend
+  already under way on start-up); exit is a state rule (fast below slow while long), so an
+  exit missed while the system was off is still taken. Market orders, reference price =
+  last completed close.
+* **Dry run:** `ibkr-trader strategy-signals` (paper, read-only) prints signals, proposals
+  and the Risk Engine's verdict. Nothing is submitted.
+* **Known limits:** no stop-loss beyond the crossover exit; no backtest yet; whipsaw losses
+  in sideways markets are inherent to the rule; any long position in a configured symbol is
+  treated as the strategy's own.
+* **Rejected alternatives:** state-based entry (buys mid-trend on every restart); shorting
+  on downward crosses (not requested; ETFs swing long-only).

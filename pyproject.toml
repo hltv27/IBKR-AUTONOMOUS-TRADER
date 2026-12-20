@@ -24,6 +24,8 @@ classifiers = [
 dependencies = [
     "pydantic>=2.7,<3",
     "pydantic-settings>=2.3,<3",
+    # Windows ships no IANA time-zone database; zoneinfo needs it for America/New_York.
+    "tzdata; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

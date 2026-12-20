@@ -26,7 +26,7 @@ from ibkr_trader.core.safety import (
 from ibkr_trader.database.audit import AuditStore, audit_path
 from ibkr_trader.monitoring.health import HealthReport, Status
 from ibkr_trader.risk.kill_switch import KillSwitch
-from ibkr_trader.strategies.registry import registered
+from ibkr_trader.strategies.factory import configured_strategies
 
 EXIT_READY = 0
 EXIT_NOT_READY = 1
@@ -48,10 +48,10 @@ def evaluate_readiness(settings: AppSettings) -> HealthReport:
                "configured by owner" if settings.risk is not None
                else "not configured: owner must set all six IBKR_TRADER_RISK__* values")
 
-    strategies = registered()
+    strategies = configured_strategies(settings)
     report.add("3 strategy", _ok(bool(strategies)),
-               f"{len(strategies)} registered" if strategies
-               else "no strategy implemented")
+               "configured: " + ", ".join(s.strategy_id for s in strategies) if strategies
+               else "none configured: set every IBKR_TRADER_STRATEGY__* value")
 
     report.add("4 order execution", _ok(ORDER_SUBMISSION_AVAILABLE_IN_THIS_BUILD),
                "implemented" if ORDER_SUBMISSION_AVAILABLE_IN_THIS_BUILD

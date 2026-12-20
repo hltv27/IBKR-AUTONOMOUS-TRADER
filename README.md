@@ -125,6 +125,7 @@ from a local `.env` file. Nested groups use `__`. See [`.env.example`](.env.exam
 | `IBKR_TRADER_BROKER__CONNECT_TIMEOUT_SECONDS` | `10` | API handshake timeout |
 | `IBKR_TRADER_BROKER__MARKET_DATA_TYPE` | none | Optional: 1 live, 2 frozen, 3 delayed, 4 delayed-frozen (IBKR docs) |
 | `IBKR_TRADER_RISK__*` | none | All six limits or none; see [`docs/security.md`](docs/security.md#6-risk-limits-structure-only) |
+| `IBKR_TRADER_STRATEGY__*` | none | Moving-average crossover: all five values or none (ADR-011); `SYMBOLS` is a JSON list |
 
 IBKR's default API ports are TWS 7497 (paper) / 7496 (live) and IB Gateway 4002 (paper) /
 4001 (live). They are configurable in TWS/Gateway, so the project assumes none. Paper mode
@@ -141,8 +142,18 @@ ibkr-trader kill-switch status
 ibkr-trader kill-switch trip --reason "manual stop"
 ibkr-trader kill-switch reset               # asks for the phrase: RESET KILL SWITCH
 ibkr-trader paper-snapshot --symbols SPY QQQ  # read-only paper session (mode=paper)
+ibkr-trader strategy-signals                # dry run: strategy on paper daily bars, no orders
 ibkr-trader live-readiness                  # preconditions for LIVE; changes nothing
 ```
+
+### Strategy: moving-average crossover (ADR-011)
+
+Swing, long-only, on completed daily bars. Buys `floor(POSITION_NOTIONAL / close)` shares
+when the fast average crosses above the slow one and the account is flat in the symbol;
+sells the whole long position while the fast average is below the slow one. Never opens
+or touches shorts. Every parameter comes from `.env`; the repository holds none.
+`strategy-signals` shows the signals, the proposals and the Risk Engine's verdict, and
+submits nothing. Run it after the US close (16:15 New York) to use that day's bar.
 
 Exit codes: `0` healthy, `1` unhealthy / broker error, `2` configuration error,
 `3` safety stop (non-paper account detected; kill switch tripped).
@@ -240,7 +251,7 @@ the adapter against the real `EWrapper`/`EClient`.
 | 1 | Foundation, safety architecture, tests | done |
 | 2 | Read-only IB Gateway connection (paper): account, positions, market data; broker threading model (ADR-004) | **current**: awaiting manual validation against a real paper Gateway |
 | 3 | Order lifecycle against paper account behind the Risk Engine; reconciliation | owner approval + defined risk limits |
-| 4 | Strategies (private), backtesting, dashboard | owner approval |
+| 4 | Strategies (generic MA crossover done, ADR-011), backtesting, dashboard | owner approval |
 | 5 | LIVE enablement review | explicit written decision |
 
 ## 9. Disclaimer

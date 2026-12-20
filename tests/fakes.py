@@ -32,6 +32,8 @@ class Script:
     positions: list[tuple[str, Decimal, float]] = field(default_factory=list)
     summary: dict[str, str] = field(default_factory=lambda: {"NetLiquidation": "100000.00"})
     prices: dict[str, dict[int, float]] = field(default_factory=dict)
+    daily_closes: dict[str, list[tuple[str, float]]] = field(default_factory=dict)
+    """symbol -> [(YYYYMMDD, close)]; symbols absent here get one intraday bar."""
     calls: list[str] = field(default_factory=list)
 
 
@@ -120,9 +122,13 @@ class FakeIbkrApp(CallbackTranslator):
             f"reqHistoricalData {contract.symbol} {durationStr} {barSizeSetting}")
 
         def answer() -> None:
-            bar = SimpleNamespace(date="1767225600", open=1.0, high=2.0, low=0.5, close=1.5,
-                                  volume=Decimal(100))
-            self.historicalData(reqId, bar)
+            series = self.script.daily_closes.get(contract.symbol)
+            if series is None:
+                series = [("1767225600", 1.5)]
+            for label, close in series:
+                bar = SimpleNamespace(date=label, open=close, high=close, low=close,
+                                      close=close, volume=Decimal(100))
+                self.historicalData(reqId, bar)
             self.historicalDataEnd(reqId, "", "")
         self._todo.put(answer)
 
