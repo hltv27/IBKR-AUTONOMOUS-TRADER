@@ -1,0 +1,81 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ibkr-autonomous-trader"
+version = "0.1.0"
+description = "Modular autonomous trading platform for Interactive Brokers (US stocks and ETFs). Phase 1: foundation only, no order submission."
+readme = "README.md"
+requires-python = ">=3.12"
+# TODO(owner): choose a licence. Without one, the public repository is "all rights reserved" by default.
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Private :: Do Not Upload",
+]
+# Runtime dependencies are deliberately minimal in Phase 1.
+# The official IBKR TWS API (`ibapi`) is NOT listed here: the PyPI package named
+# `ibapi` is a 2020 build (9.81.1). The current API must be installed from the
+# official IBKR distribution. See README, section "Installing the official TWS API".
+dependencies = [
+    "pydantic>=2.7,<3",
+    "pydantic-settings>=2.3,<3",
+    # Windows ships no IANA time-zone database; zoneinfo needs it for America/New_York.
+    "tzdata; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=5",
+    "ruff>=0.6",
+    "mypy>=1.11",
+]
+# Not needed until market-data / analytics work starts (Phase 2+).
+data = [
+    "pandas>=2.2",
+    "numpy>=2.0",
+]
+# Not needed until the monitoring dashboard is built.
+dashboard = [
+    "streamlit>=1.40",
+]
+
+[project.scripts]
+ibkr-trader = "ibkr_trader.app.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "N", "DTZ", "T20"]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+"src/ibkr_trader/app/*.py" = ["T201"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+packages = ["ibkr_trader"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["ibapi", "ibapi.*"]
+ignore_missing_imports = true

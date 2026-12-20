@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.12", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check .
+      - name: Type check
+        run: mypy
+      - name: Test
+        run: pytest
+
+  ibapi-contract:
+    # Runs the adapter's contract tests against the REAL official TWS API.
+    # The "stable" URL is mutable: when IBKR publishes a new stable release the
+    # checksum stops matching and this job fails on purpose, so the upgrade is
+    # reviewed (update TWS_API_SHA256 and MIN_IBAPI_VERSION together).
+    runs-on: ubuntu-latest
+    env:
+      TWS_API_URL: https://download2.interactivebrokers.com/installers/tws-api/stable/tws-api-stable-linux-x64.sh
+      TWS_API_SHA256: d92c9111a5adefd8187c0f65d5ed6f4496e6f9af3f685d9e809bf632703a34d4  # stable 1050.02
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download and verify official TWS API
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/twsapi.sh" "$TWS_API_URL"
+          echo "$TWS_API_SHA256  $RUNNER_TEMP/twsapi.sh" | sha256sum --check
+      - name: Install official TWS API (unattended)
+        run: |
+          sh "$RUNNER_TEMP/twsapi.sh" -q -dir "$RUNNER_TEMP/twsapi"
+          python -m pip install --upgrade pip
+          pip install "$RUNNER_TEMP/twsapi/source/pythonclient"
+          pip install -e ".[dev]"
+      - name: Contract tests and full suite with ibapi
+        run: pytest

@@ -221,3 +221,29 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ---------------------------------------------------------------------------
+# IBKR-AUTONOMOUS-TRADER project rules (appended; everything above is the
+# standard GitHub Python template and was kept unchanged).
+# ---------------------------------------------------------------------------
+# Secrets: any .env variant is excluded; only the template is versioned.
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Runtime state (SQLite DB, kill-switch sentinel, logs). `var/` is already
+# ignored above; these patterns cover databases created elsewhere by mistake.
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+logs/
+
+# Local copy of the official IBKR TWS API distribution (installed separately).
+IBJts/
+twsapi*/
