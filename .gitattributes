@@ -1,0 +1,4 @@
+# Normalise line endings: the project is developed on Windows and deployed on Ubuntu.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
