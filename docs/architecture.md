@@ -39,7 +39,7 @@ Risk Engine**, and neither strategies nor intelligence can import execution or b
 | Module | Responsibility | Phase 1 interface / content | May import |
 |---|---|---|---|
 | `core` | Configuration and validation, build-level safety constants, shared domain models, event bus, status | `AppSettings`, `load_settings()`, `TradingMode`, `OrderIntent`, `Instrument`, `Position`, `PortfolioSnapshot`, `EventBus`, `SystemStatus`, error hierarchy | nothing in project |
-| `broker` | IB Gateway connectivity through the official TWS API; account, positions, market data | `BrokerClient` Protocol (read-only, *provisional*), `official_ibapi_installed()` | `core` |
+| `broker` | IB Gateway connectivity through the official TWS API; account, positions, market data | `BrokerClient` Protocol; `IbkrPaperClient` (connect/disconnect, `poll`, `wait_until`, account summary, positions, quotes, historical bars); `BrokerState`; broker events | `core`, `monitoring` |
 | `strategies` | Intraday, swing and long-term signal generation | `Strategy` Protocol: `propose(portfolio) -> Sequence[OrderIntent]` (*provisional*) | `core`, `intelligence`, `portfolio` |
 | `intelligence` | Market context, news, optional LLM; advisory only | `MarketContext`, `ContextProvider` Protocol | `core` |
 | `risk` | Independent risk engine, sizing and exposure limits, kill switch | `RiskEngine.evaluate(intent, RiskContext) -> RiskDecision`, `RiskEngine.issue(decision) -> ApprovedOrder`, `KillSwitch` | `core` |
@@ -69,10 +69,28 @@ var/                      git-ignored runtime directory (IBKR_TRADER_DATA_DIR)
   KILL_SWITCH             present only when the kill switch is tripped
 ```
 
-## 5. Deliberately deferred
+## 5. Broker threading (ADR-004, implemented in Phase 2)
 
-* Broker adapter and its threading model (see `docs/decisions.md`, ADR-004).
-* Market-data types and the final `Strategy` input contract.
+```
+ IB Gateway ──socket──> EReader thread ──msg_queue──> "ibkr-api" thread: EClient.run()
+                                                          │ EWrapper callbacks
+                                                          v
+                                                  CallbackTranslator  (no logic)
+                                                          │ immutable events
+                                                          v
+                                                   queue.Queue[Event]
+                                                          │ poll() / wait_until()
+                                                          v
+ main thread:  BrokerState.apply(event)  ->  strategies / risk / CLI
+ main thread:  requests (reqPositions, reqMktData, ...) ──> EClient ──> socket
+```
+
+## 6. Deliberately deferred
+
+* Automatic reconnection (Phase 2 detects loss via code 1100 / `connectionClosed`;
+  `is_connected()` turns false; recovery is manual).
+* Historical-data pacing control beyond "one request at a time by the caller".
+* Final `Strategy` input contract (will use `Quote` / `Bar` from `core.models`).
 * Order lifecycle (states, partial fills, cancels, reconciliation).
 * Portfolio allocation across horizons (requires owner input).
 * Dashboard.

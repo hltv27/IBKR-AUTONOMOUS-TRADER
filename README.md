@@ -4,9 +4,10 @@ Modular autonomous trading platform for **Interactive Brokers**, targeting US st
 US-listed ETFs across intraday, swing and long-term horizons, using the official TWS API
 through IB Gateway.
 
-> **Status: Phase 1 (foundation).** This build cannot trade. It opens no broker connection,
-> LIVE mode is rejected at startup, and the only execution gateway refuses every order.
-> No trading strategy is implemented.
+> **Status: Phase 2 (read-only paper connection).** This build cannot trade. It can open a
+> read-only session to an IBKR **paper** account (account summary, positions, quotes,
+> historical bars). LIVE mode is rejected at startup, every order-capable API call is
+> blocked, and the only execution gateway refuses every order. No strategy is implemented.
 
 ---
 
@@ -30,7 +31,8 @@ through IB Gateway.
 |---|---|
 | Starts in SAFE mode | `IBKR_TRADER_MODE` defaults to `safe` (no broker connection) |
 | LIVE disabled | Build constant `LIVE_TRADING_AVAILABLE_IN_THIS_BUILD = False`; `mode=live` fails validation. Not overridable by configuration |
-| No orders | Build constant `ORDER_SUBMISSION_AVAILABLE_IN_THIS_BUILD = False`; the only gateway always raises |
+| No orders | Build constant `ORDER_SUBMISSION_AVAILABLE_IN_THIS_BUILD = False`; the only gateway always raises; every order-capable `ibapi` method is replaced by one that raises |
+| Paper only, verified by IBKR | After connecting, every account IBKR reports must be a paper account (`DU…`); otherwise the session closes and the kill switch trips |
 | Independent risk engine | `risk` imports only `core`; it is the sole issuer of `ApprovedOrder` |
 | Fail-closed limits | No default risk limits. Until the owner sets all of them, every order is rejected |
 | Kill switch | Latching, persisted to disk, reset only with an explicit phrase |
@@ -45,8 +47,8 @@ Full detail: [`docs/security.md`](docs/security.md).
 |---|---|---|
 | Python | 3.12 or 3.13 | Ubuntu 24.04 LTS ships 3.12; on Windows use python.org installers |
 | Git | any recent | |
-| IB Gateway | stable release | Needed from Phase 2 only |
-| Official IBKR TWS API (`ibapi`) | TODO: pin minimum version in Phase 2 | Not from PyPI, see below |
+| IB Gateway | IBKR recommends 1050.02 or higher | Needed for `paper-snapshot` |
+| Official IBKR TWS API (`ibapi`) | **10.50.2** (TWS API stable 1050.02) or later | Not from PyPI, see below. Pins `protobuf==5.29.5` |
 
 Runtime Python dependencies in Phase 1: `pydantic`, `pydantic-settings`.
 Optional extras: `dev` (pytest, ruff, mypy), `data` (pandas, numpy), `dashboard` (streamlit).
@@ -80,18 +82,30 @@ pip install -e ".[dev]"
 cp .env.example .env && chmod 600 .env
 ```
 
-### Installing the official TWS API (needed from Phase 2)
+### Installing the official TWS API
 
 The package named `ibapi` on PyPI is an outdated 2020 build (9.81.1). Do **not** use it.
+Download page: <https://interactivebrokers.github.io/> (links to
+`download2.interactivebrokers.com/installers/tws-api/`). Use the **Stable** release.
 
-1. Download the TWS API for your OS from the official IBKR page:
-   <https://interactivebrokers.github.io/>
-2. Install its Python client into the project's virtual environment.
-   TODO: verify and document the exact path inside the distribution and the minimum
-   version against IBKR's current release before Phase 2 (not verified in Phase 1).
-3. Check: `ibkr-trader check` reports `broker_api  ibapi importable`.
+**Ubuntu** (verified with stable 1050.02 on 2026-12-20):
 
-The downloaded distribution folder is git-ignored (`IBJts/`, `twsapi*/`).
+```bash
+curl -fsSLo /tmp/twsapi.sh \
+  https://download2.interactivebrokers.com/installers/tws-api/stable/tws-api-stable-linux-x64.sh
+sha256sum /tmp/twsapi.sh   # 1050.02: d92c9111a5adefd8187c0f65d5ed6f4496e6f9af3f685d9e809bf632703a34d4
+sh /tmp/twsapi.sh -q -dir "$HOME/twsapi"          # unattended install4j installer
+pip install "$HOME/twsapi/source/pythonclient"    # inside the project's .venv
+```
+
+**Windows:** run `tws-api-stable-windows-x64.exe` from the same page, then, inside the
+activated `.venv`: `pip install "<install folder>\source\pythonclient"`.
+TODO: the folder layout was verified on Linux only; confirm the Windows path.
+
+Check: `ibkr-trader check` reports `broker_api  ibapi importable`.
+
+**Licence note:** `ibapi` 10.50.2 is published under **GPL-3.0-or-later**. It is not
+copied into this repository. See `docs/decisions.md` (ADR-002) before distributing.
 
 ## 4. Configuration
 
@@ -107,7 +121,9 @@ from a local `.env` file. Nested groups use `__`. See [`.env.example`](.env.exam
 | `IBKR_TRADER_BROKER__HOST` | `127.0.0.1` | |
 | `IBKR_TRADER_BROKER__PORT` | none | Required in paper mode; must match your IB Gateway |
 | `IBKR_TRADER_BROKER__CLIENT_ID` | none | Required in paper mode |
-| `IBKR_TRADER_BROKER__ACCOUNT_ID` | none | Secret; masked everywhere; must start with `DU` in paper mode |
+| `IBKR_TRADER_BROKER__ACCOUNT_ID` | none | Secret; masked everywhere; must start with `DU`; required if the session manages several accounts |
+| `IBKR_TRADER_BROKER__CONNECT_TIMEOUT_SECONDS` | `10` | API handshake timeout |
+| `IBKR_TRADER_BROKER__MARKET_DATA_TYPE` | none | Optional: 1 live, 2 frozen, 3 delayed, 4 delayed-frozen (IBKR docs) |
 | `IBKR_TRADER_RISK__*` | none | All six limits or none; see [`docs/security.md`](docs/security.md#6-risk-limits-structure-only) |
 
 IBKR's default API ports are TWS 7497 (paper) / 7496 (live) and IB Gateway 4002 (paper) /
@@ -124,9 +140,23 @@ python -m ibkr_trader check                 # same, without the console script
 ibkr-trader kill-switch status
 ibkr-trader kill-switch trip --reason "manual stop"
 ibkr-trader kill-switch reset               # asks for the phrase: RESET KILL SWITCH
+ibkr-trader paper-snapshot --symbols SPY QQQ  # read-only paper session (mode=paper)
 ```
 
-Exit codes: `0` healthy, `1` unhealthy, `2` configuration error.
+Exit codes: `0` healthy, `1` unhealthy / broker error, `2` configuration error,
+`3` safety stop (non-paper account detected; kill switch tripped).
+
+### First paper connection (manual validation of Phase 2)
+
+1. In IB Gateway, log in to your **paper** account. Under *Configure > Settings > API >
+   Settings*: enable socket clients, tick **Read-Only API**, set *Trusted IPs* to
+   `127.0.0.1` only, and note the socket port.
+2. In `.env`: `IBKR_TRADER_MODE=paper`, `IBKR_TRADER_BROKER__PORT=<that port>`,
+   `IBKR_TRADER_BROKER__CLIENT_ID=<any unused integer>`.
+3. `ibkr-trader paper-snapshot --symbols SPY`
+4. Expected: account summary, positions, a quote for SPY, `ids masked`, exit code 0.
+   No quote usually means no market-data subscription: try
+   `IBKR_TRADER_BROKER__MARKET_DATA_TYPE=3` (delayed).
 
 Expected Phase 1 output (warnings are normal until limits and the API are installed):
 
@@ -149,7 +179,7 @@ Single-process modular monolith; boundaries enforced by tests.
 src/ibkr_trader/
   app/           lifecycle, wiring, CLI
   core/          config + validation, safety constants, domain models, events, status
-  broker/        IB Gateway connectivity via official TWS API (interfaces only)
+  broker/        IB Gateway connectivity via official TWS API (read-only paper client)
   strategies/    intraday / swing / long-term (interface only, no strategies)
   intelligence/  market context, news, optional LLM (advisory only)
   risk/          Risk Engine, limits, kill switch
@@ -188,14 +218,16 @@ Rules:
 * Changing a build constant in `core/safety.py` is a release decision, not a config change.
 
 CI (`.github/workflows/ci.yml`) runs lint, type checks and tests on Ubuntu and Windows
-with Python 3.12 and 3.13.
+with Python 3.12 and 3.13 (without `ibapi`; the broker is tested against a scripted fake),
+plus an `ibapi-contract` job that installs the checksum-pinned official TWS API and checks
+the adapter against the real `EWrapper`/`EClient`.
 
 ## 8. Roadmap
 
 | Phase | Scope | Gate |
 |---|---|---|
-| 1 | Foundation, safety architecture, tests | **current** |
-| 2 | Read-only IB Gateway connection (paper): account, positions, market data; broker threading model (ADR-004) | owner approval |
+| 1 | Foundation, safety architecture, tests | done |
+| 2 | Read-only IB Gateway connection (paper): account, positions, market data; broker threading model (ADR-004) | **current**: awaiting manual validation against a real paper Gateway |
 | 3 | Order lifecycle against paper account behind the Risk Engine; reconciliation | owner approval + defined risk limits |
 | 4 | Strategies (private), backtesting, dashboard | owner approval |
 | 5 | LIVE enablement review | explicit written decision |

@@ -36,7 +36,13 @@ class BrokerSettings(BaseModel):
     client_id: int | None = Field(default=None, ge=0)
     account_id: SecretStr | None = None
     read_only: bool = True
-    """Mirror of the IB Gateway "Read-Only API" setting. Must stay True in Phase 1."""
+    """Mirror of the IB Gateway "Read-Only API" setting. Must stay True in this build."""
+    connect_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
+    """How long to wait for the API handshake (nextValidId + managedAccounts)."""
+    market_data_type: Literal[1, 2, 3, 4] | None = None
+    """Optional `reqMarketDataType` value. Unset: the Gateway's default applies.
+    IBKR documents 1=live, 2=frozen, 3=delayed, 4=delayed-frozen; check your
+    market-data subscriptions before choosing."""
 
 
 class RiskLimitsSettings(BaseModel):

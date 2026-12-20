@@ -25,6 +25,18 @@ Honest limitation: Python cannot make layers 7 and 9 tamper-proof against someon
 editing the code. They prevent *accidental* bypasses and make a deliberate one visible
 in code review and CI. Layers 2 and 8 are the hard stops for this phase.
 
+## 2a. Additional layers for the Phase 2 paper connection
+
+| # | Layer | Where |
+|---|---|---|
+| 10 | `IbkrPaperClient` refuses to exist unless `mode=paper` and `read_only=true` | `broker.ibkr.client` |
+| 11 | Every order-capable `EClient` method raises `SafetyViolationError` | `make_ibapi_app` (ADR-009) |
+| 12 | Broker-reported accounts must all be paper (`DU`); otherwise disconnect + kill switch | `_verify_accounts`, `app.paper_snapshot` (ADR-008) |
+| 13 | Configured account id must be managed by the session; several accounts require choosing one | `_verify_accounts` |
+| 14 | Account ids registered with the log redactor the moment IBKR sends them | `CallbackTranslator.managedAccounts` |
+| 15 | `ibapi` loggers capped at WARNING (DEBUG dumps raw wire messages with account ids) | `IbkrPaperClient.connect` |
+| 16 | Account fields excluded from event `repr` | `broker.events` |
+
 ## 3. AI / LLM containment
 
 * LLM code lives only in `intelligence` and produces `MarketContext` (text plus a
@@ -52,7 +64,7 @@ in code review and CI. Layers 2 and 8 are the hard stops for this phase.
   sensitive keys in `.env.example` have values.
 * On Ubuntu: `chmod 600 .env`; run the service as a dedicated non-root user.
 
-## 5. IB Gateway hardening (operator checklist, applies from Phase 2)
+## 5. IB Gateway hardening (operator checklist, required from Phase 2)
 
 * Bind / allow API connections from `127.0.0.1` only ("Trusted IPs"); never expose the
   API port publicly. On the VPS, firewall the API port and reach the dashboard through an

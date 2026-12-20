@@ -104,6 +104,36 @@ class OrderIntent:
 
 
 @dataclass(frozen=True, slots=True)
+class Quote:
+    """Latest top-of-book values for one instrument. Missing values are None."""
+
+    symbol: str
+    bid: Decimal | None = None
+    ask: Decimal | None = None
+    last: Decimal | None = None
+    close: Decimal | None = None
+    updated_at: datetime = field(default_factory=utc_now)
+
+
+@dataclass(frozen=True, slots=True)
+class Bar:
+    """One OHLCV bar.
+
+    `label` is the broker's raw bar time. `timestamp` is set when the broker
+    sent epoch seconds (intraday bars); daily bars carry a date label only.
+    """
+
+    symbol: str
+    label: str
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume: Decimal | None
+    timestamp: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Position:
     symbol: str
     quantity: Decimal

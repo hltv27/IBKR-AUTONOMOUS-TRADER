@@ -20,7 +20,15 @@ Format: context, options considered, decision, consequences. Status: Accepted or
   (c) community wrapper `ib_async` (asyncio, much less boilerplate, but third-party and
   itself built on the same wire protocol).
 * **Decision:** (a). It is not declared in `pyproject.toml`; the broker module detects it
-  at runtime. A minimum version will be pinned in Phase 2.
+  at runtime.
+* **Phase 2 update (2026-12-20):** the official download page lists Stable **1050.02**
+  (Sep 9 2026) and Latest 1054.01 (Dec 17 2026). We target Stable: `ibapi` 10.50.2,
+  `MIN_IBAPI_VERSION = (10, 50, 2)`. It pins `protobuf==5.29.5`. The Linux installer is
+  an install4j script; CI verifies its SHA-256 before running it.
+* **Licence:** `ibapi` 10.50.2 declares **GPL-3.0-or-later** (its `setup.py` and file
+  headers). It is not vendored in this repository. Whether importing it imposes GPL terms
+  on this project depends on how the software is distributed; that is a question for the
+  owner (and, if needed, a lawyer), not something this project decides.
 * **Consequence:** more callback/threading code to write ourselves (see ADR-004);
   installation has a manual step documented in the README. Option (c) remains a fallback
   if the official client proves too costly to maintain; the `BrokerClient` interface
@@ -35,7 +43,7 @@ Format: context, options considered, decision, consequences. Status: Accepted or
 * **Consequence:** one extra dependency; non-secret tuning that grows large (e.g. strategy
   parameters) may later move to versioned TOML files, still validated by pydantic.
 
-## ADR-004 Broker threading model — Proposed (needs approval before Phase 2)
+## ADR-004 Broker threading model — Accepted (owner approval, 2026-12-20)
 
 * **Context:** `ibapi` runs a reader thread that invokes `EWrapper` callbacks.
   Business logic must not run on that thread.
@@ -46,8 +54,11 @@ Format: context, options considered, decision, consequences. Status: Accepted or
   2. *asyncio bridge:* `loop.call_soon_threadsafe` from callbacks into an asyncio core.
      Better for many concurrent waits; more complex error handling and testing.
   3. *Adopt `ib_async`:* gets asyncio for free but contradicts ADR-002.
-* **Recommendation:** option 1. Event volume for US equities at bar granularity is small;
+* **Decision:** option 1. Event volume for US equities at bar granularity is small;
   determinism and debuggability matter more than concurrency.
+* **Implementation:** `broker/ibkr/translator.py` (callbacks -> events, API thread),
+  `broker/state.py` (mutated only on the main thread), `broker/ibkr/client.py`
+  (`poll()` / `wait_until()` drain the queue).
 
 ## ADR-005 Python 3.12+ — Accepted
 
@@ -66,3 +77,20 @@ Format: context, options considered, decision, consequences. Status: Accepted or
 * Phase 1 stores only an append-only audit log, protected by triggers against UPDATE and
   DELETE. An ORM/migration tool (e.g. SQLAlchemy + Alembic) will be evaluated when the
   schema grows beyond a few tables.
+
+## ADR-008 Paper-account verification at the handshake — Accepted
+
+* **Context:** configuration checks (mode, port, account prefix) can be wrong or bypassed
+  by a misconfigured Gateway, e.g. a live Gateway listening on a non-default port.
+* **Decision:** after every connection, the client checks the accounts that IBKR itself
+  reports (`managedAccounts`). Any account without the `DU` paper prefix closes the
+  session, raises `LiveAccountDetectedError`, and the CLI trips the kill switch.
+* **Consequence:** the decisive check uses broker-reported facts, not our configuration.
+  Residual risk: it relies on IBKR's `DU` prefix convention for paper accounts.
+
+## ADR-009 Read-only enforced in the client, not only in the Gateway — Accepted
+
+* Every `EClient` method matching `placeOrder|cancelOrder|GlobalCancel|exerciseOptions|
+  AutoOpenOrders` (including protobuf variants) is replaced by one that raises. A contract
+  test enumerates the real `EClient` and fails if a new order-like method appears that is
+  neither blocked nor explicitly classified as read-only.

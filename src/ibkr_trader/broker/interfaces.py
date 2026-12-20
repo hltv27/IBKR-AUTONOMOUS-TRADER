@@ -1,4 +1,4 @@
-"""Broker-facing interfaces (provisional; finalised in Phase 2)."""
+"""Broker-facing interfaces."""
 
 from __future__ import annotations
 
@@ -22,9 +22,5 @@ class BrokerClient(Protocol):
 
 
 def official_ibapi_installed() -> bool:
-    """True if the `ibapi` package (official TWS API) is importable.
-
-    Does not import it and does not verify its version; Phase 2 adds a
-    minimum-version check once the target API release is chosen.
-    """
+    """True if the `ibapi` package (official TWS API) is importable. Does not import it."""
     return importlib.util.find_spec("ibapi") is not None

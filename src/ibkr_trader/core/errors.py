@@ -19,3 +19,15 @@ class OrderSubmissionDisabledError(SafetyViolationError):
 
 class KillSwitchTrippedError(SafetyViolationError):
     """The kill switch is tripped; no new risk may be taken."""
+
+
+class BrokerConnectionError(TraderError):
+    """The broker connection could not be established or was lost."""
+
+
+class LiveAccountDetectedError(SafetyViolationError):
+    """The broker session exposes a non-paper account. The session is closed at once."""
+
+
+class AccountMismatchError(SafetyViolationError):
+    """The configured account id is not among the accounts the session manages."""

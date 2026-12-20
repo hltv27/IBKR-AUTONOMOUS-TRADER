@@ -6,6 +6,8 @@ Phase 1 commands (none opens a broker connection or submits orders):
     ibkr-trader kill-switch status
     ibkr-trader kill-switch trip --reason "..."
     ibkr-trader kill-switch reset          prompts for the reset phrase
+    ibkr-trader paper-snapshot [--symbols SPY QQQ]
+                                           read-only paper session: account, positions, quotes
 """
 
 from __future__ import annotations
@@ -17,7 +19,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from ibkr_trader import __version__
-from ibkr_trader.broker.interfaces import official_ibapi_installed
+from ibkr_trader.app.paper_snapshot import run_paper_snapshot
+from ibkr_trader.broker.ibkr.client import MIN_IBAPI_VERSION, ibapi_version
 from ibkr_trader.core.config import AppSettings, load_settings
 from ibkr_trader.core.errors import ConfigurationError
 from ibkr_trader.core.safety import (
@@ -51,6 +54,11 @@ def _build_parser() -> argparse.ArgumentParser:
     trip = ks_sub.add_parser("trip")
     trip.add_argument("--reason", required=True)
     ks_sub.add_parser("reset")
+    snap = sub.add_parser("paper-snapshot",
+                          help="read-only paper session: account summary, positions, quotes")
+    snap.add_argument("--symbols", nargs="*", default=[], help="US stock/ETF symbols to quote")
+    snap.add_argument("--wait", type=float, default=10.0,
+                      help="seconds to wait for each data request (default: 10)")
     return parser
 
 
@@ -85,11 +93,18 @@ def _self_check(settings: AppSettings) -> HealthReport:
     report.add("execution", Status.OK, "order submission disabled "
                f"(available in build: {ORDER_SUBMISSION_AVAILABLE_IN_THIS_BUILD})")
 
-    report.add("broker_api",
-               Status.OK if official_ibapi_installed() else Status.WARN,
-               "ibapi importable" if official_ibapi_installed()
-               else "official ibapi not installed (required from Phase 2)")
-    report.add("broker_connection", Status.OK, "not attempted in Phase 1")
+    minimum = ".".join(map(str, MIN_IBAPI_VERSION))
+    version = ibapi_version()
+    if version is None:
+        report.add("broker_api", Status.WARN,
+                   f"official ibapi not installed (needed for paper mode, >= {minimum})")
+    elif version < MIN_IBAPI_VERSION:
+        report.add("broker_api", Status.FAIL,
+                   f"ibapi {'.'.join(map(str, version))} is older than {minimum}")
+    else:
+        report.add("broker_api", Status.OK, f"ibapi {'.'.join(map(str, version))} importable")
+    report.add("broker_connection", Status.OK,
+               "not attempted by `check`; use `paper-snapshot` (mode=paper)")
     return report
 
 
@@ -137,6 +152,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "kill-switch":
         return _run_kill_switch(settings, args)
+    if args.command == "paper-snapshot":
+        return run_paper_snapshot(settings, args.symbols, args.wait)
     return _run_check(settings)
 
 

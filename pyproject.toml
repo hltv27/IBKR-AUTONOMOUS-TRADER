@@ -65,7 +65,7 @@ ignore = []
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
-"src/ibkr_trader/app/main.py" = ["T201"]
+"src/ibkr_trader/app/*.py" = ["T201"]
 
 [tool.mypy]
 python_version = "3.12"
