@@ -102,6 +102,7 @@ still blocked by a tripped kill switch.
 * Dependency pinning / lock file and vulnerability scanning in CI.
 * Strategy position ownership: `ma_crossover` treats any long position in a configured
   symbol as its own and may propose selling it (ADR-011).
+* LSE exchange code `LSEETF` unverified against IBKR's contract database (ADR-013).
 * Stop-loss is evaluated on completed daily closes only (ADR-012). Before LIVE, every
   entry must be protected by a resting broker-side stop order, so the stop holds
   intraday and while the system is offline.

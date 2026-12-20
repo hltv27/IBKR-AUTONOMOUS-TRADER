@@ -19,6 +19,7 @@ from enum import StrEnum
 from typing import Literal
 
 _SYMBOL_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,11}$")
+_EXCHANGE_RE = re.compile(r"^[A-Z][A-Z0-9.]{0,19}$")
 
 
 def utc_now() -> datetime:
@@ -44,16 +45,24 @@ class Horizon(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Instrument:
-    """A US-listed stock or ETF. IBKR models both as security type ``STK``."""
+    """A USD-traded stock or ETF. IBKR models both as security type ``STK``.
+
+    `primary_exchange` (an IBKR exchange code) disambiguates a symbol that is
+    listed on several exchanges, e.g. a UCITS ETF on the London Stock Exchange.
+    None means the US listing that SMART routing resolves by default.
+    """
 
     symbol: str
     sec_type: Literal["STK"] = "STK"
     exchange: str = "SMART"
     currency: Literal["USD"] = "USD"
+    primary_exchange: str | None = None
 
     def __post_init__(self) -> None:
         if not _SYMBOL_RE.match(self.symbol):
             raise ValueError(f"invalid symbol: {self.symbol!r}")
+        if self.primary_exchange is not None and not _EXCHANGE_RE.match(self.primary_exchange):
+            raise ValueError(f"invalid exchange code: {self.primary_exchange!r}")
 
 
 @dataclass(frozen=True, slots=True)

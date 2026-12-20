@@ -154,7 +154,12 @@ sells the whole long position while the fast average is below the slow one, or w
 daily close is at or below the average cost minus `STOP_LOSS_PCT` (ADR-012; daily closes
 only, so gaps and intraday drops can exit lower). Never opens or touches shorts. Every parameter comes from `.env`; the repository holds none.
 `strategy-signals` shows the signals, the proposals and the Risk Engine's verdict, and
-submits nothing. Run it after the US close (16:15 New York) to use that day's bar.
+submits nothing.
+
+Non-US, USD-traded listings (e.g. UCITS ETFs on the London Stock Exchange) are written
+`SYMBOL@EXCHANGE` in `STRATEGY__SYMBOLS`, using the IBKR exchange code (ADR-013). A wrong
+code shows up in `strategy-signals` as a broker message (typically "no security
+definition") and no bars for that symbol. Run it after the US close (16:15 New York) to use that day's bar.
 
 Exit codes: `0` healthy, `1` unhealthy / broker error, `2` configuration error,
 `3` safety stop (non-paper account detected; kill switch tripped).

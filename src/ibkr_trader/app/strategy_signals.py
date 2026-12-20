@@ -17,7 +17,7 @@ from ibkr_trader.broker.ibkr.client import IbkrPaperClient
 from ibkr_trader.broker.state import BrokerState
 from ibkr_trader.core.config import AppSettings
 from ibkr_trader.core.errors import BrokerConnectionError, SafetyViolationError
-from ibkr_trader.core.models import Bar, Instrument, utc_now
+from ibkr_trader.core.models import Bar, utc_now
 from ibkr_trader.core.modes import TradingMode
 from ibkr_trader.database.audit import AuditStore, audit_path
 from ibkr_trader.risk.engine import RiskContext, RiskEngine
@@ -78,9 +78,9 @@ def run_strategy_signals(
         duration = history_duration(strategy.history_bars_needed)
         requests: dict[str, int] = {}
         for symbol in strategy.symbols:  # one at a time: IBKR paces historical requests
-            req = client.request_historical_bars(Instrument(symbol), duration=duration,
-                                                 bar_size="1 day", what_to_show="TRADES",
-                                                 use_rth=True)
+            req = client.request_historical_bars(
+                strategy.params.instrument(symbol), duration=duration, bar_size="1 day",
+                what_to_show="TRADES", use_rth=True)
             requests[symbol] = req
             client.wait_until(_request_done(req), wait_seconds)
         client.wait_until(lambda s: s.positions_complete, wait_seconds)

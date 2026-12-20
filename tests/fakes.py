@@ -135,7 +135,7 @@ class FakeIbkrApp(CallbackTranslator):
 
 def fake_contract(instrument: Instrument) -> SimpleNamespace:
     return SimpleNamespace(symbol=instrument.symbol, secType="STK", exchange="SMART",
-                           currency="USD")
+                           currency="USD", primaryExchange=instrument.primary_exchange or "")
 
 
 def paper_settings(**broker: object) -> AppSettings:

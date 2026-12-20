@@ -328,3 +328,56 @@ def test_signals_live_account_trips_kill_switch(tmp_path: Path) -> None:
     script = Script(accounts="U0000001")
     assert run_strategy_signals(settings, 1, lambda s: make_client(script, s)) == EXIT_SAFETY
     assert KillSwitch(tmp_path).is_tripped()
+
+
+# --- primary exchange (non-US listings) -------------------------------------------
+def test_symbol_at_exchange_entries(tmp_path: Path) -> None:
+    p = params(symbols=["cspx@lseetf", "CNDX@LSEETF", "SPY"])
+    assert p.symbols == ("CSPX", "CNDX", "SPY")
+    assert p.primary_exchanges == {"CSPX": "LSEETF", "CNDX": "LSEETF"}
+    assert p.instrument("CSPX").primary_exchange == "LSEETF"
+    assert p.instrument("SPY").primary_exchange is None
+
+
+@pytest.mark.parametrize("symbols", [["CSPX@"], ["CSPX@LSE ETF"], ["CSPX@LSEETF", "CSPX"]])
+def test_invalid_exchange_entries(symbols: list[str]) -> None:
+    with pytest.raises(ValidationError):
+        params(symbols=symbols)
+
+
+def test_exchange_for_unconfigured_symbol_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="not configured"):
+        params(symbols=["AAA"], primary_exchanges={"ZZZ": "LSEETF"})
+
+
+def test_exchange_from_env_reaches_requests_and_intents(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = tmp_path / ".env"
+    env.write_text('IBKR_TRADER_STRATEGY__SYMBOLS=["CSPX@LSEETF"]\n'
+                   "IBKR_TRADER_STRATEGY__FAST_PERIOD=2\nIBKR_TRADER_STRATEGY__SLOW_PERIOD=3\n"
+                   "IBKR_TRADER_STRATEGY__AVERAGE=sma\n"
+                   "IBKR_TRADER_STRATEGY__POSITION_NOTIONAL=1000\n"
+                   "IBKR_TRADER_STRATEGY__STOP_LOSS_PCT=8\n", encoding="utf-8")
+    loaded = AppSettings(_env_file=env)  # type: ignore[call-arg]
+    assert loaded.strategy is not None
+    settings = paper_settings().model_copy(update={"data_dir": tmp_path,
+                                                   "strategy": loaded.strategy})
+    seen: list[object] = []
+    script = Script(daily_closes={"CSPX": _closes(CROSS_UP)})
+
+    def factory(s: AppSettings):  # type: ignore[no-untyped-def]
+        client = make_client(script, s)
+        original = client._contract_factory
+
+        def spy(instrument):  # type: ignore[no-untyped-def]
+            seen.append(instrument)
+            return original(instrument)
+        client._contract_factory = spy
+        return client
+
+    assert run_strategy_signals(settings, 2, factory, now=lambda: NOW) == EXIT_OK
+    assert [getattr(i, "primary_exchange", None) for i in seen] == ["LSEETF"]
+    intents = MaCrossoverStrategy(loaded.strategy).propose(
+        PortfolioSnapshot.empty(), {"CSPX": daily("CSPX", CROSS_UP)})
+    assert intents[0].instrument.primary_exchange == "LSEETF"

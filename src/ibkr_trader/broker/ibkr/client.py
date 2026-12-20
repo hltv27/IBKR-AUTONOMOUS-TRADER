@@ -142,6 +142,8 @@ def ibapi_contract(instrument: Instrument) -> Any:
     contract.secType = instrument.sec_type
     contract.exchange = instrument.exchange
     contract.currency = instrument.currency
+    if instrument.primary_exchange is not None:
+        contract.primaryExchange = instrument.primary_exchange
     return contract
 
 

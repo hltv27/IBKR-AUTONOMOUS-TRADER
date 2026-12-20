@@ -94,6 +94,9 @@ def test_tick_fields_cover_live_and_delayed() -> None:
 def test_contract_factory() -> None:
     c = ibapi_contract(Instrument("SPY"))
     assert (c.symbol, c.secType, c.exchange, c.currency) == ("SPY", "STK", "SMART", "USD")
+    assert c.primaryExchange == ""
+    lse = ibapi_contract(Instrument("CSPX", primary_exchange="LSEETF"))
+    assert (lse.exchange, lse.primaryExchange, lse.currency) == ("SMART", "LSEETF", "USD")
 
 
 def test_real_client_fails_cleanly_on_closed_port() -> None:

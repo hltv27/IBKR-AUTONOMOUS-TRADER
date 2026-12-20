@@ -21,7 +21,6 @@ from pydantic import (
     Field,
     SecretStr,
     ValidationError,
-    field_validator,
     model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
@@ -86,7 +85,11 @@ class MaCrossoverSettings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     symbols: tuple[str, ...] = Field(min_length=1, max_length=50)
-    """US-listed ETFs (or stocks) to trade. Env value is a JSON list, e.g. ``["AAA","BBB"]``."""
+    """ETFs (or stocks) traded in USD. Env value is a JSON list, e.g. ``["AAA","BBB@EXCH"]``:
+    ``SYMBOL@EXCHANGE`` sets the IBKR primary exchange for a symbol listed on several
+    exchanges; a bare symbol means its US listing."""
+    primary_exchanges: dict[str, str] = Field(default_factory=dict)
+    """symbol -> IBKR primary exchange code; filled from ``SYMBOL@EXCHANGE`` entries."""
     fast_period: int = Field(ge=2, le=500)
     slow_period: int = Field(ge=3, le=500)
     """Periods in completed daily bars."""
@@ -97,23 +100,41 @@ class MaCrossoverSettings(BaseModel):
     """Sell the whole long position when a completed daily close is at or below
     the broker's average cost minus this percentage (e.g. 8 = 8 %)."""
 
-    @field_validator("symbols", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def _split(cls, value: object) -> object:
-        if isinstance(value, str):
-            value = value.split(",")
-        if isinstance(value, list | tuple):
-            return tuple(str(part).strip().upper() for part in value if str(part).strip())
-        return value
+    def _split_exchanges(cls, data: object) -> object:
+        if not isinstance(data, dict) or "symbols" not in data:
+            return data
+        raw = data["symbols"]
+        if isinstance(raw, str):
+            raw = raw.split(",")
+        if not isinstance(raw, list | tuple):
+            return data
+        symbols: list[str] = []
+        exchanges: dict[str, str] = dict(data.get("primary_exchanges") or {})
+        for entry in raw:
+            text = str(entry).strip().upper()
+            if not text:
+                continue
+            symbol, sep, exchange = text.partition("@")
+            symbols.append(symbol)
+            if sep:
+                exchanges[symbol] = exchange
+        return {**data, "symbols": tuple(symbols), "primary_exchanges": exchanges}
 
-    @field_validator("symbols")
-    @classmethod
-    def _valid_symbols(cls, value: tuple[str, ...]) -> tuple[str, ...]:
-        for symbol in value:
-            Instrument(symbol)  # raises ValueError on an invalid symbol
-        if len(set(value)) != len(value):
+    @model_validator(mode="after")
+    def _valid_symbols(self) -> Self:
+        for symbol in self.symbols:
+            Instrument(symbol, primary_exchange=self.primary_exchanges.get(symbol))
+        if len(set(self.symbols)) != len(self.symbols):
             raise ValueError("symbols must not repeat")
-        return value
+        unknown = set(self.primary_exchanges) - set(self.symbols)
+        if unknown:
+            raise ValueError("primary_exchanges names symbols that are not configured")
+        return self
+
+    def instrument(self, symbol: str) -> Instrument:
+        return Instrument(symbol, primary_exchange=self.primary_exchanges.get(symbol))
 
     @model_validator(mode="after")
     def _periods(self) -> Self:

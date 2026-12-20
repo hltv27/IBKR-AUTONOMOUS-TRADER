@@ -151,3 +151,23 @@ Format: context, options considered, decision, consequences. Status: Accepted or
   backstop.
 * **Rejected alternative:** stop on live quotes polled by the system: still fails while
   the system or connection is down, which a broker-held order does not.
+
+## ADR-013 Non-US listings and inverse ETFs — Accepted (owner request, 2026-12-20)
+
+* **Context:** an EU retail account at IBKR generally cannot buy US-domiciled ETFs (no
+  PRIIPs KID), so the owner trades UCITS ETFs listed in London in USD, including a
+  -1x daily inverse ETF.
+* **Decision:** `Instrument` gains an optional `primary_exchange` (IBKR exchange code),
+  sent as `Contract.primaryExchange` with SMART routing. Strategy symbols accept
+  `SYMBOL@EXCHANGE`; a bare symbol keeps the US listing. Currency stays USD only.
+  The IBKR code for LSE-listed ETFs is believed to be `LSEETF`; this is NOT yet verified
+  against IBKR's contract database and must be confirmed by a `strategy-signals` run
+  (bars received, no "no security definition" message) before any order work.
+* **Daily bars:** the completeness rule (bar dated today counts after 16:15 New York)
+  remains valid for London listings, which close earlier; it is conservative there.
+* **Inverse ETFs (owner's choice, advised against for v1):** they reset daily, so over
+  multi-week holdings they do not deliver -1x the index; losses from volatility decay
+  add to crossover whipsaws in sideways markets. A long index ETF and its inverse tend
+  to alternate (sell one, buy the other), which doubles orders and costs. Swap-based
+  (synthetic) ETFs add counterparty exposure. The strategy treats an inverse ETF like any
+  other long position: same crossover, same stop-loss.

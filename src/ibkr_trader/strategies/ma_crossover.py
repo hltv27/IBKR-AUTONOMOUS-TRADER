@@ -39,7 +39,6 @@ from ibkr_trader.core.config import MaCrossoverSettings
 from ibkr_trader.core.models import (
     Bar,
     Horizon,
-    Instrument,
     OrderIntent,
     OrderType,
     PortfolioSnapshot,
@@ -211,7 +210,7 @@ class MaCrossoverStrategy:
     def _intent(self, ev: SymbolEvaluation, side: Side, quantity: Decimal) -> OrderIntent:
         assert ev.last_close is not None  # noqa: S101 (checked by caller)
         return OrderIntent(
-            instrument=Instrument(ev.symbol), side=side, quantity=quantity,
+            instrument=self.params.instrument(ev.symbol), side=side, quantity=quantity,
             order_type=OrderType.MARKET, reference_price=ev.last_close,
             strategy_id=self.strategy_id, horizon=self.horizon,
         )
